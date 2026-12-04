@@ -121,6 +121,50 @@ error() {
   printf '%b\n' "${DOTFILES_RED}ERROR: $*${DOTFILES_RESET}" >&2
 }
 
+# ---------------------------------------------------------------------------
+# Persistent run log (last run only)
+# ---------------------------------------------------------------------------
+# Opt-in: logging stays a no-op until runlog_init succeeds, so sourcing
+# common.sh never writes to $HOME on its own.
+: "${_DOTFILES_RUNLOG_ACTIVE:=0}"
+
+# runlog_init — start a fresh run log at $DOTFILES_LOG_FILE.
+# Default: ${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/last-run.log.
+# The file is truncated, so only the LAST run is kept. Never fails: an
+# unwritable path just disables logging (a debug aid must never break a run).
+runlog_init() {
+  : "${DOTFILES_LOG_FILE:=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/last-run.log}"
+  _DOTFILES_RUNLOG_ACTIVE=0
+  mkdir -p "$(dirname "$DOTFILES_LOG_FILE")" 2>/dev/null || return 0
+  : >"$DOTFILES_LOG_FILE" 2>/dev/null || return 0
+  _DOTFILES_RUNLOG_ACTIVE=1
+  _runlog "=== dotfiles run (level=${DOTFILES_LOG_LEVEL:-warn}) ==="
+}
+
+# _runlog <text> — timestamped append to $DOTFILES_LOG_FILE.
+# Strictly a no-op until runlog_init; never fails, so logging can never
+# change a step's outcome under errexit.
+_runlog() {
+  local _rl_line=""
+  [ "${_DOTFILES_RUNLOG_ACTIVE:-0}" = "1" ] || return 0
+  _rl_line="[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || true)] $*"
+  printf '%s\n' "$_rl_line" >>"$DOTFILES_LOG_FILE" 2>/dev/null || true
+  return 0
+}
+
+# _runlog_file <file> — append a step capture verbatim to the run log.
+# No-op until runlog_init or when the capture is empty; never fails.
+_runlog_file() {
+  [ "${_DOTFILES_RUNLOG_ACTIVE:-0}" = "1" ] || return 0
+  if [ -n "${1:-}" ] && [ -s "$1" ]; then
+    {
+      printf '\n'
+      cat "$1"
+    } >>"$DOTFILES_LOG_FILE" 2>/dev/null || true
+  fi
+  return 0
+}
+
 # _DOTFILES_STEP_LOGS — newline-separated list of active capture files,
 # outermost step first. Kept so a fatal failure can reach the real terminal
 # through every step level that is currently capturing (see die()).
@@ -299,9 +343,12 @@ _step_run() {
   if [ "$_sr_spin" -eq 1 ]; then
     _spinner_stop
   fi
+  # shortcut: streamed output is not logged, upgrade with tee if needed.
   if [ "$_sr_code" -eq 0 ]; then
     summary_record "$_sr_label" OK "$_sr_dur"
     printf '%b\n' "${DOTFILES_GREEN}${SYM_OK} ${_sr_label} (${_sr_dur})${DOTFILES_RESET}"
+    _runlog "[OK] ${_sr_label} (${_sr_dur}) rc=0"
+    _runlog_file "$_sr_log"
     _DOTFILES_STEP_LOGS="$_sr_saved_logs"
     if [ -n "$_sr_log" ]; then
       rm -f "$_sr_log"
@@ -311,6 +358,8 @@ _step_run() {
   if [ "$_sr_code" -eq 2 ] && [ "$_sr_mode" = "soft" ]; then
     summary_record "$_sr_label" SKIP
     printf '%b\n' "${DOTFILES_YELLOW}${SYM_SKIP} ${_sr_label} (skipped)${DOTFILES_RESET}"
+    _runlog "[SKIP] ${_sr_label} (${_sr_dur}) rc=${_sr_code}"
+    _runlog_file "$_sr_log"
     _DOTFILES_STEP_LOGS="$_sr_saved_logs"
     if [ -n "$_sr_log" ]; then
       rm -f "$_sr_log"
@@ -318,6 +367,8 @@ _step_run() {
     return 0
   fi
   if [ "$_sr_mode" = "soft" ]; then
+    _runlog "[FAIL] ${_sr_label} (${_sr_dur}) rc=${_sr_code}"
+    _runlog_file "$_sr_log"
     if [ -n "$_sr_log" ]; then
       printf '\n'
       cat "$_sr_log"
@@ -330,6 +381,8 @@ _step_run() {
   fi
   # Fatal: keep the capture on the stack and the file on disk; die() dumps
   # every active level on the real terminal and removes the files.
+  _runlog "[FAIL] ${_sr_label} (${_sr_dur}) rc=${_sr_code}"
+  _runlog_file "$_sr_log"
   summary_record "$_sr_label" FAIL "$_sr_dur"
   return "$_sr_code"
 }

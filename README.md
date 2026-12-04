@@ -77,6 +77,7 @@ the standalone `starship` binary, and uninstalls the `thefuck` pip package.
 | Variable | Effect |
 | --- | --- |
 | `DOTFILES_LOG_LEVEL` | `debug`, `info`, `warn` (default) or `error`. `-v`/`--debug`/`-q` set it for the task scripts too. |
+| `DOTFILES_LOG_FILE` | Persistent run log for the `update` task (default `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/last-run.log`). It is truncated each run, so only the last run is kept. |
 | `NO_COLOR` | Any non-empty value disables ANSI colors. |
 | `DOTFILES_ASCII` | Any non-empty value uses ASCII status symbols and spinner frames. |
 | `DOTFILES_NO_SPINNER` | Any non-empty value disables the animated spinner (step lines are printed instead). |
