@@ -246,6 +246,7 @@ update_ohmyzsh() {
 # Main function to execute all updates
 main() {
   local family
+  runlog_init
   log "Starting System Updates" false false
 
   family="$(os_family)"
@@ -287,6 +288,9 @@ main() {
 
   if [ "${SUMMARY_FAILED:-0}" -gt 0 ]; then
     warn "System updates completed with ${SUMMARY_FAILED} failure(s)."
+    if [ "${_DOTFILES_RUNLOG_ACTIVE:-0}" = "1" ]; then
+      warn "See $DOTFILES_LOG_FILE"
+    fi
     return 1
   fi
   log "System Updates Completed"

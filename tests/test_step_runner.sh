@@ -187,6 +187,40 @@ echo "NOT-REACHED"
   assert_no_step_tempfiles
 }
 
+test_runlog_keeps_last_run_outcomes_and_failed_output() {
+  local logfile="$TEST_TMP/run.log" noinit="$TEST_TMP/no-init.log" content
+  printf 'stale-previous-run\n' >"$logfile"
+
+  run env DOTFILES_LOG_FILE="$logfile" "$TEST_BASH" -c '
+set -euo pipefail
+DOTFILES_LOG_LEVEL=warn
+. "$REPO_ROOT/scripts/shared/common.sh"
+runlog_init
+_log_ok() { echo "runlog-ok-output"; }
+_log_fail() { echo "runlog-fail-output"; return 7; }
+run_step "Runlog ok" _log_ok
+run_step_soft "Runlog fail" _log_fail
+'
+  assert_rc 0 "run_step_soft must not fail the caller"
+  assert_file_exists "$logfile"
+  content="$(cat "$logfile")"
+  assert_contains "$content" "[OK] Runlog ok" "OK status line"
+  assert_contains "$content" "[FAIL] Runlog fail" "FAIL status line"
+  assert_contains "$content" "rc=7" "failing exit code"
+  assert_contains "$content" "runlog-fail-output" "failed step output is kept"
+  assert_not_contains "$content" "stale-previous-run" "runlog_init truncates the last run"
+
+  run env DOTFILES_LOG_FILE="$noinit" "$TEST_BASH" -c '
+set -euo pipefail
+DOTFILES_LOG_LEVEL=warn
+. "$REPO_ROOT/scripts/shared/common.sh"
+_noop_step() { echo "noop-output"; }
+run_step "No runlog init" _noop_step
+'
+  assert_rc 0
+  assert_no_file "$noinit"
+}
+
 test_log_levels_gate_streaming() {
   run "$TEST_BASH" -c '
 set -euo pipefail
